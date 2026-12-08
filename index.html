@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chia tiền ăn uống</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #f4f6f8; color: #222; margin: 0; padding: 16px;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 8px 0 16px; text-align: center; }
+  .card {
+    background: #fff; border-radius: 12px; padding: 16px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.08); margin-bottom: 16px;
+  }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+  .row input { padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 1rem; min-width: 0; }
+  .row .name { flex: 1.2; }
+  .row .paid { flex: 1; text-align: right; }
+  .row .del {
+    border: none; background: #eee; border-radius: 8px; width: 40px; height: 40px;
+    cursor: pointer; font-size: 1rem; flex-shrink: 0;
+  }
+  .row .del:hover { background: #fdd; }
+  .head { font-size: .85rem; color: #666; margin-bottom: 4px; }
+  .head span:first-child { flex: 1.2; }
+  .head span:nth-child(2) { flex: 1; text-align: right; }
+  .head span:last-child { width: 40px; }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  button.btn {
+    padding: 10px 16px; border-radius: 8px; border: none; font-size: 1rem; cursor: pointer;
+  }
+  .btn-add { background: #e7eef8; color: #1a4d8f; }
+  .btn-calc { background: #1a73e8; color: #fff; flex: 1; font-weight: 600; }
+  .btn-reset { background: #eee; color: #444; }
+  .error { color: #c62828; margin-top: 10px; }
+  .summary div { display: flex; justify-content: space-between; padding: 4px 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  th, td { padding: 8px 4px; border-bottom: 1px solid #eee; text-align: left; }
+  th { font-size: .85rem; color: #666; font-weight: 500; }
+  td.num, th.num { text-align: right; }
+  .plus { color: #2e7d32; font-weight: 600; }
+  .minus { color: #c62828; font-weight: 600; }
+  .zero { color: #888; }
+  h2 { font-size: 1.1rem; margin: 16px 0 8px; }
+  ul.transfers { list-style: none; padding: 0; margin: 0; }
+  ul.transfers li {
+    padding: 10px; background: #f7f9fc; border-radius: 8px; margin-bottom: 6px;
+    display: flex; justify-content: space-between;
+  }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🍜 Chia tiền ăn uống</h1>
+
+  <div class="card">
+    <div class="row head"><span>Tên</span><span>Đã trả (đ)</span><span></span></div>
+    <div id="people"></div>
+    <div class="buttons">
+      <button class="btn btn-add" id="addBtn">+ Thêm người</button>
+      <button class="btn btn-reset" id="resetBtn">Làm lại</button>
+      <button class="btn btn-calc" id="calcBtn">Tính tiền</button>
+    </div>
+    <div class="error" id="error"></div>
+  </div>
+
+  <div class="card hidden" id="result"></div>
+</div>
+
+<script>
+  const peopleEl = document.getElementById('people');
+  const errorEl = document.getElementById('error');
+  const resultEl = document.getElementById('result');
+
+  const fmt = n => n.toLocaleString('vi-VN') + 'đ';
+  const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function addRow(name = '', paid = '') {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `
+      <input class="name" type="text" placeholder="Tên">
+      <input class="paid" type="number" min="0" step="1000" inputmode="numeric" placeholder="0">
+      <button class="del" title="Xoá">✕</button>`;
+    row.querySelector('.name').value = name;
+    row.querySelector('.paid').value = paid;
+    row.querySelector('.del').onclick = () => row.remove();
+    peopleEl.appendChild(row);
+    return row;
+  }
+
+  function reset() {
+    peopleEl.innerHTML = '';
+    for (let i = 0; i < 3; i++) addRow();
+    errorEl.textContent = '';
+    resultEl.classList.add('hidden');
+    resultEl.innerHTML = '';
+  }
+
+  function readPeople() {
+    const people = [];
+    for (const row of peopleEl.querySelectorAll('.row')) {
+      const name = row.querySelector('.name').value.trim();
+      const raw = row.querySelector('.paid').value.trim();
+      if (!name && !raw) continue;                       // dòng trống: bỏ qua
+      if (!name) throw new Error('Có dòng nhập tiền nhưng thiếu tên.');
+      const paid = raw === '' ? 0 : Number(raw);
+      if (!Number.isFinite(paid) || paid < 0) throw new Error(`Số tiền của "${name}" không hợp lệ.`);
+      people.push({ name, paid: Math.round(paid) });
+    }
+    if (people.length < 2) throw new Error('Cần ít nhất 2 người.');
+    const names = people.map(p => p.name.toLowerCase());
+    if (new Set(names).size !== names.length) throw new Error('Tên bị trùng, hãy đặt tên khác nhau.');
+    return people;
+  }
+
+  function calculate(people) {
+    const n = people.length;
+    const total = people.reduce((s, p) => s + p.paid, 0);
+    if (total <= 0) throw new Error('Tổng tiền phải lớn hơn 0.');
+
+    // Chia đều, làm tròn xuống 1.000đ; phần lẻ dồn cho người trả nhiều nhất
+    const base = Math.floor(total / n / 1000) * 1000;
+    const remainder = total - base * n;
+    let topIdx = 0;
+    people.forEach((p, i) => { if (p.paid > people[topIdx].paid) topIdx = i; });
+
+    people.forEach((p, i) => {
+      p.share = base + (i === topIdx ? remainder : 0);
+      p.balance = p.paid - p.share;  // dương: nhận lại, âm: cần trả
+    });
+
+    // Danh sách chuyển khoản (tham lam)
+    const debtors = people.filter(p => p.balance < 0).map(p => ({ name: p.name, amt: -p.balance }))
+      .sort((a, b) => b.amt - a.amt);
+    const creditors = people.filter(p => p.balance > 0).map(p => ({ name: p.name, amt: p.balance }))
+      .sort((a, b) => b.amt - a.amt);
+    const transfers = [];
+    let i = 0, j = 0;
+    while (i < debtors.length && j < creditors.length) {
+      const x = Math.min(debtors[i].amt, creditors[j].amt);
+      if (x > 0) transfers.push({ from: debtors[i].name, to: creditors[j].name, amt: x });
+      debtors[i].amt -= x;
+      creditors[j].amt -= x;
+      if (debtors[i].amt === 0) i++;
+      if (creditors[j].amt === 0) j++;
+    }
+
+    return { total, n, base, remainder, topName: people[topIdx].name, transfers };
+  }
+
+  function render(people, r) {
+    const rows = people.map(p => {
+      let cls = 'zero', text = 'Đã đủ';
+      if (p.balance > 0) { cls = 'plus'; text = 'Nhận lại ' + fmt(p.balance); }
+      if (p.balance < 0) { cls = 'minus'; text = 'Cần trả ' + fmt(-p.balance); }
+      return `<tr><td>${esc(p.name)}</td><td class="num">${fmt(p.paid)}</td><td class="num ${cls}">${text}</td></tr>`;
+    }).join('');
+
+    const transfers = r.transfers.length
+      ? `<ul class="transfers">${r.transfers.map(t =>
+          `<li><span>${esc(t.from)} → ${esc(t.to)}</span><strong>${fmt(t.amt)}</strong></li>`).join('')}</ul>`
+      : '<p class="zero">Không ai cần chuyển tiền 🎉</p>';
+
+    const note = r.remainder > 0
+      ? `<div><span>Phần lẻ (${esc(r.topName)} chịu thêm)</span><strong>${fmt(r.remainder)}</strong></div>` : '';
+
+    resultEl.innerHTML = `
+      <div class="summary">
+        <div><span>Tổng chi</span><strong>${fmt(r.total)}</strong></div>
+        <div><span>Số người</span><strong>${r.n}</strong></div>
+        <div><span>Mỗi người</span><strong>${fmt(r.base)}</strong></div>
+        ${note}
+      </div>
+      <table>
+        <tr><th>Tên</th><th class="num">Đã trả</th><th class="num">Kết quả</th></tr>
+        ${rows}
+      </table>
+      <h2>Chuyển khoản</h2>
+      ${transfers}`;
+    resultEl.classList.remove('hidden');
+  }
+
+  document.getElementById('addBtn').onclick = () => addRow().querySelector('.name').focus();
+  document.getElementById('resetBtn').onclick = reset;
+  document.getElementById('calcBtn').onclick = () => {
+    errorEl.textContent = '';
+    try {
+      const people = readPeople();
+      const r = calculate(people);
+      render(people, r);
+    } catch (e) {
+      errorEl.textContent = e.message;
+      resultEl.classList.add('hidden');
+    }
+  };
+
+  reset();
+</script>
+</body>
+</html>
