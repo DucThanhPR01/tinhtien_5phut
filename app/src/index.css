@@ -1,0 +1,56 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Warm, light theme. Primary = tomato/orange, success = emerald, debt = rose. */
+@layer base {
+  :root {
+    --background: 33 100% 97%;
+    --foreground: 20 25% 14%;
+    --card: 0 0% 100%;
+    --card-foreground: 20 25% 14%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 20 25% 14%;
+    --primary: 14 88% 52%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 30 70% 93%;
+    --secondary-foreground: 20 40% 22%;
+    --muted: 30 40% 94%;
+    --muted-foreground: 20 10% 42%;
+    --accent: 30 80% 92%;
+    --accent-foreground: 20 40% 20%;
+    --destructive: 350 75% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 155 65% 32%;
+    --owe: 350 72% 46%;
+    --border: 28 35% 87%;
+    --input: 28 30% 82%;
+    --ring: 14 88% 52%;
+    --radius: 1rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  input[type="date"] {
+    min-height: 2.75rem;
+  }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+}

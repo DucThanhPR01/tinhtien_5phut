@@ -4,35 +4,37 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-A single-file web app, "Chia tiền ăn uống", that splits a group meal bill. Each person enters the total they paid. The app splits the total equally, shows each person's balance, and suggests who should transfer money to whom. The UI and all user-facing text are in Vietnamese.
+"Chia tiền ăn uống" is a meal bill-splitting app with a debt ledger. The owner (the person who usually pays) records meals they paid for. The app tracks how much each friend owes the owner and records repayments, including partial ones. Friends open a secret read-only link to see the debts. All UI text is Vietnamese.
 
-`guide.md` is the original design plan, in Vietnamese. Read it for the agreed decisions and the hand-check examples.
+- `app/` is the real app: Vite + React + Tailwind/shadcn on the frontend, Convex on the backend. Work here.
+- `index.html` at the root is the original single-file calculator, kept for reference. It has no storage. `guide.md` is its original design plan, in Vietnamese, and includes the hand-check examples.
 
-## Constraints (agreed with the user)
+## Commands (run inside `app/`)
 
-- Keep everything in `index.html`: plain HTML, CSS and JS, no libraries, no build step. The file must work when opened directly by double-click (`file://`).
-- Nothing is saved; reloading clears all data. Do not add localStorage or a backend unless the user asks.
-- Round amounts to 1.000đ. Format money with `n.toLocaleString('vi-VN') + 'đ'`.
-- The layout must stay responsive for phones.
+- `npm run dev`: runs `convex dev` (pushes `convexdb/` on save) and Vite at http://localhost:5173.
+- `npm test`: runs the Vitest + convex-test suite in `convexdb/*.test.ts`. For a single test: `npx vitest run -t "public link"`.
+- `npm run lint`: runs `tsc -b` and then eslint. `npm run build` typechecks and then builds with Vite.
+- `npx convex dev --once`: pushes the schema and functions one time, which is a deploy check.
+- `npm run deploy`: runs `@convex-dev/static-hosting deploy`. It deploys the prod backend and uploads `dist/`, and the site is served at `https://<deployment>.convex.site`.
 
-## Running / testing
+The Convex functions folder is `app/convexdb/` (set by `app/convex.json`), not the default `convex/`.
 
-There are no build, lint or test commands. Open `index.html` in Chrome or Edge, and use DevTools mobile mode to check the phone layout.
+Convex project: `tinhtien-5phut`. Dev deployment is `dynamic-marten-675` (cloud, set in `app/.env.local`). The deployment `small-parakeet-671` belongs to a different project (`haflowers-hoatuoi`), so never push this app to it. Prod deployment is `keen-warbler-698`, live at https://keen-warbler-698.convex.site, with `PASSKEY_RP_ID`/`PASSKEY_ORIGIN` set for that host. `npm run deploy` stops at a confirmation prompt when run non-interactively. In that case run `npx convex deploy -y`, then `npx @convex-dev/static-hosting upload --build --prod`.
 
-Manual test cases from `guide.md`:
-- An 600.000, Bình 0, Chi 0 → 200.000 each; Bình → An 200.000; Chi → An 200.000.
-- An 1.000.000, Bình 0, Chi 0 → base 333.000; An covers the 1.000 remainder (334.000); Bình → An 333.000; Chi → An 333.000.
-- An 300.000, Bình 300.000, Chi 0 → Chi → An 100.000; Chi → Bình 100.000.
-- Everyone paid the same → "Không ai cần chuyển tiền".
-- Error cases: only 1 person, total = 0, a negative amount, an amount with no name. Blank rows are skipped silently. Duplicate names (case-insensitive) are also rejected.
+`app/CLAUDE.md` and `app/convexdb/_generated/ai/guidelines.md` contain Convex's own rules. Read the guidelines before editing `convexdb/`.
 
-## Code structure (the `<script>` in index.html)
+## Architecture
 
-The flow is `readPeople()` → `calculate(people)` → `render(people, result)`. Validation errors are thrown as `Error` with a Vietnamese message. The click handler for "Tính tiền" catches them and shows them in `#error`.
+**Auth.** The app uses Convex Auth v2 with username + passkey (`convexdb/auth.ts`, `convexdb/convex.config.ts`). Don't write code from the old Convex Auth API (`convexAuth({providers})`, `authTables`, `JWT_PRIVATE_KEY`). Passkeys are tied to a domain. Production needs `PASSKEY_RP_ID` (the host) and `PASSKEY_ORIGIN` (`https://host`) set on the prod deployment. Local development defaults to `localhost:5173`.
 
-`calculate()`:
-- `base = floor(total / n / 1000) * 1000`. The remainder (`total - base*n`) goes entirely to the person who paid the most. This keeps the sum of shares equal to the total, and every transfer stays a whole multiple of 1.000đ.
-- `balance = paid - share`: positive means the person gets money back, negative means they owe.
-- Transfers use a greedy two-pointer match. Debtors and creditors are each sorted by amount, largest first. This produces at most n−1 transfers.
+**Ownership model.** Each user has one `ledgers` doc. Every owner-side query and mutation starts with `requireOwnerLedger(ctx)` and checks child docs with `requireFriendInLedger` (both in `convexdb/lib/access.ts`). Never accept a ledger or user id from the client. Errors are thrown as `ConvexError(<Vietnamese string>)`, and `errorMessage()` in `src/lib/format.ts` displays them.
 
-User-entered names are inserted into `innerHTML`, so always pass them through `esc()`.
+**Balances.** `friends.balance` is denormalized and equals Σ `mealShares.amount` − Σ `payments.amount`. Every mutation that inserts or deletes a meal share or payment must call `adjustBalance()` in the same mutation. Positive means the friend owes the owner. Negative means they overpaid, which `payments.record` allows only with `allowOverpay`.
+
+**Splitting.** `convexdb/lib/split.ts` is pure TypeScript shared by the server and the React UI. The UI imports it via `../../convexdb/lib/split`, and `tsconfig.app.json` includes `convexdb/` for this reason. Amounts are integer đồng, rounded down to 1.000đ per friend, and the owner absorbs the remainder. `quickSplit` is the ported calculator from the original `index.html`: the remainder goes to the top payer, and transfers are matched greedily.
+
+**Public view.** `convexdb/public.ts` has unauthenticated queries keyed by `ledgers.shareToken`. They must never return `ownerId` or any data outside that ledger. Calling `rotateShareToken` invalidates old links. On the frontend, `App.tsx` routes `/s/<token>` to `PublicLedger`, and every other path goes to the signed-in `OwnerApp`. Static hosting provides an SPA fallback for this.
+
+**Frontend.** `src/pages/OwnerApp.tsx` is a tab shell with a bottom nav. The tabs live in `src/pages/owner/`, and the friend detail and payment entry are in `FriendDialog`. Theme colors are in `src/index.css`. The custom Tailwind colors `success` and `owe` are defined in `tailwind.config.js`. Money inputs use `MoneyInput`, which groups digits as 1.000.000, and values are parsed with `parseMoney`.
+
+**Tests.** `convexdb/ledger.test.ts` mocks `getAuthUserId` to return the identity's subject, so tests run without the auth components. Use `t.withIdentity({ subject: userId })` to act as an owner.
